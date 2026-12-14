@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plateau Detective — is your lift stuck, tired, or fine?</title>
+<meta name="description" content="Connect Hevy and get an honest verdict per lift: progressing, holding, plateau, or fatigued — with the next-session decision.">
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--tx:#e6edf3;--mut:#8b949e;--acc:#f0883e;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--info:#58a6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.55 system-ui,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:2.2rem;margin:.2em 0}h1 span{color:var(--acc)}.sub{color:var(--mut);max-width:640px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}
+button,.btn{background:var(--acc);color:#111;border:0;border-radius:10px;padding:11px 18px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
+button.ghost{background:transparent;color:var(--tx);border:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.card h3{margin:0 0 2px}.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.progressing{background:#12351c;color:var(--ok)}.holding{background:#12283f;color:var(--info)}
+.plateau{background:#3a2d08;color:var(--warn)}.fatigued{background:#3d1414;color:var(--bad)}
+.not-enough-data{background:#222;color:var(--mut)}
+.stats{display:flex;gap:16px;color:var(--mut);font-size:.88rem;margin:10px 0;flex-wrap:wrap}
+.stats b{color:var(--tx);display:block;font-size:1.05rem}
+.action{border-left:3px solid var(--acc);padding:6px 12px;background:#ffffff08;border-radius:0 8px 8px 0}
+small{color:var(--mut)}textarea{width:100%;background:#0a0d12;color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px}
+details{margin-top:26px}footer{color:var(--mut);margin-top:40px;font-size:.9rem}
+</style></head><body><div class="wrap">
+<p><small>HEVY LABS ENTRY · BEST INSIGHT</small></p>
+<h1>Plateau <span>Detective</span></h1>
+<p class="sub">Every lifter asks the same question: <em>am I stuck, tired, or just impatient?</em>
+Plateau Detective reads your Hevy history and answers per lift — with the evidence, a confidence level,
+and exactly what to do next session. No streaks, no shame, no fake precision.</p>
+<div class="bar">
+  <button id="connect">Connect Hevy</button>
+  <button class="ghost" id="demo">Try the demo lifter</button>
+  <button class="ghost" id="importBtn">Import Hevy JSON</button>
+</div>
+<p id="msg"><small>Demo data is synthetic and labelled. Connecting uses Hevy OAuth (read-workout scope only); your data is analysed in your browser and never stored.</small></p>
+<div id="importBox" hidden><textarea id="json" rows="5" placeholder='Paste {"workouts":[...]} or a workouts array from the Hevy API'></textarea>
+<p><button id="runImport">Analyse import</button></p></div>
+<div class="grid" id="out"></div>
+<details><summary>How the verdict works (and its limits)</summary>
+<p><small>For each exercise we take the best non-warmup set per session, estimate 1RM with Epley, then look at
+sessions since your peak, the trend over the last 6 sessions, and how far the latest session sits below your best.
+Progressing / holding / plateau / fatigued are heuristics, not medical advice: estimated 1RM gets noisy above ~10 reps,
+technique changes and life stress are invisible to the API, and fewer than 8 sessions means medium confidence at best.
+The app says so on every card instead of hiding it.</small></p></details>
+<footer>Built for Hevy Labs. Read-only: this app never writes to your Hevy account, never trains models on your data, and keeps analysis client-side.</footer>
+</div>
+<script type="module">
+import { analyze } from "./src/analyze.js";
+const $ = id => document.getElementById(id);
+const CONFIG = { clientId: "REPLACE_WITH_HEVY_CLIENT_ID", redirectUri: location.origin + location.pathname };
+
+function chart(series){
+  const w=280,h=90,p=8, xs=series.map((_,i)=>p+i*(w-2*p)/Math.max(1,series.length-1));
+  const vals=series.map(s=>s.e1rm), min=Math.min(...vals)*0.97, max=Math.max(...vals)*1.02;
+  const ys=vals.map(v=>h-p-(v-min)/(max-min)*(h-2*p));
+  const pts=xs.map((x,i)=>x+","+ys[i].toFixed(1)).join(" ");
+  const prI=vals.indexOf(Math.max(...vals));
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="estimated 1RM trend">
+    <polyline points="${pts}" fill="none" stroke="#f0883e" stroke-width="2.5"/>
+    <circle cx="${xs[prI]}" cy="${ys[prI]}" r="4" fill="#3fb950"/>
+    <circle cx="${xs.at(-1)}" cy="${ys.at(-1)}" r="4" fill="#e6edf3"/></svg>`;
+}
+function render(workouts,label){
+  const rows=analyze(workouts).filter(r=>r.series.length>=2);
+  $("msg").innerHTML=`<small>${label} · ${workouts.length} workouts · ${rows.length} lifts analysed</small>`;
+  $("out").innerHTML=rows.map(({title,series,diagnosis:d})=>`<article class="card">
+    <h3>${title}</h3><span class="badge ${d.status}">${d.status.replaceAll("-"," ")}</span>
+    <small> confidence: ${d.confidence}</small>${chart(series)}
+    <div class="stats">
+      <span>Best e1RM<b>${d.pr?d.pr.toFixed(1)+" kg":"—"}</b></span>
+      <span>Latest<b>${d.last?d.last.e1rm.toFixed(1)+" kg":"—"}</b></span>
+      <span>Since peak<b>${d.sessionsSincePR??"—"} sessions</b></span>
+      <span>Trend<b>${d.trendPct!==undefined?(d.trendPct>=0?"+":"")+d.trendPct.toFixed(2)+"%/sess":"—"}</b></span>
+    </div><p>${d.verdict}</p><p class="action"><b>Next session:</b> ${d.action}</p></article>`).join("")
+    || "<p>No lift has 2+ logged sessions yet.</p>";
+}
+// Seeded synthetic demo: squat plateau, bench progressing, deadlift fatigued, row holding.
+function demoData(){
+  let seed=42; const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};
+  const plans={ "Squat (Barbell)":[60,70,80,88,94,98,100,101,100.5,101,100,101,100.5,101],
+    "Bench Press (Barbell)":[40,45,50,54,57,59,61,62.5,64,65,66,67.5],
+    "Deadlift (Barbell)":[80,95,110,122,130,136,140,138,134,130,126],
+    "Bent Over Row (Barbell)":[40,45,50,53,55,56,56,55.5,56,56.5] };
+  const workouts=[];
+  for(const [title,weights] of Object.entries(plans)) weights.forEach((w,i)=>{
+    const reps=5, top=w+(rnd()-0.5)*1.5;
+    workouts.push({start_time:new Date(Date.UTC(2026,8,7+i*7)).toISOString(),
+      exercises:[{title,sets:[{weight_kg:top*0.6,reps:5,type:"warmup"},
+        {weight_kg:+top.toFixed(1),reps,type:"normal"},
+        {weight_kg:+(top*0.85).toFixed(1),reps:8,type:"normal"}]}]});
+  });
+  return workouts;
+}
+$("demo").onclick=()=>render(demoData(),"Demo lifter (synthetic)");
+$("importBtn").onclick=()=>$("importBox").hidden=!$("importBox").hidden;
+$("runImport").onclick=()=>{try{const j=JSON.parse($("json").value);render(j.workouts||j,"Imported data")}catch(e){$("msg").textContent="That JSON did not parse: "+e.message}};
+$("connect").onclick=()=>{
+  if(CONFIG.clientId.startsWith("REPLACE")){$("msg").innerHTML="<small>OAuth client ID is configured at deploy time — use the demo or import meanwhile. Judges: connect with your own Hevy account on the live entry.</small>";return}
+  const state=Math.random().toString(36).slice(2); sessionStorage.setItem("hevy_state",state);
+  location.href=`https://hevy.com/oauth/authorize?client_id=${CONFIG.clientId}&redirect_uri=${encodeURIComponent(CONFIG.redirectUri)}&state=${state}`;
+};
+// OAuth callback: ?code=... -> exchange via serverless function (secret stays server-side), then page workouts.
+(async()=>{
+  const q=new URLSearchParams(location.search);
+  if(!q.get("code")){render(demoData(),"Demo lifter (synthetic)");return}
+  if(q.get("state")!==sessionStorage.getItem("hevy_state")){$("msg").textContent="State mismatch — connection aborted for safety.";return}
+  $("msg").textContent="Connecting to Hevy…";
+  const tok=await (await fetch("/api/token",{method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({code:q.get("code"),redirect_uri:CONFIG.redirectUri})})).json();
+  if(!tok.access_token){$("msg").textContent="Token exchange failed. Try connecting again.";return}
+  const all=[]; for(let page=1;page<=30;page++){
+    const r=await (await fetch(`https://api.hevyapp.com/v1/workouts?page=${page}&pageSize=10`,
+      {headers:{Authorization:"Bearer "+tok.access_token}})).json();
+    all.push(...(r.workouts||[])); if(page>=(r.page_count||1))break;
+  }
+  history.replaceState({},"",location.pathname);
+  render(all,"Your Hevy history (analysed locally, not stored)");
+})();
+</script></body></html>
