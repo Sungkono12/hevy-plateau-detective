@@ -94,8 +94,11 @@ function demoData(){
 $("demo").onclick=()=>render(demoData(),"Demo lifter (synthetic)");
 $("importBtn").onclick=()=>$("importBox").hidden=!$("importBox").hidden;
 $("runImport").onclick=()=>{try{const j=JSON.parse($("json").value);render(j.workouts||j,"Imported data")}catch(e){$("msg").textContent="That JSON did not parse: "+e.message}};
-$("connect").onclick=()=>{
-  if(CONFIG.clientId.startsWith("REPLACE")){$("msg").innerHTML="<small>OAuth client ID is configured at deploy time — use the demo or import meanwhile. Judges: connect with your own Hevy account on the live entry.</small>";return}
+$("connect").onclick=async()=>{
+  if(CONFIG.clientId.startsWith("REPLACE")){
+    try{const c=await (await fetch("/api/config")).json(); if(c.clientId) CONFIG.clientId=c.clientId;}catch(e){}
+  }
+  if(CONFIG.clientId.startsWith("REPLACE")){$("msg").innerHTML="<small>Connect runs on the live Vercel entry — use the demo or import here meanwhile.</small>";return}
   const state=Math.random().toString(36).slice(2); sessionStorage.setItem("hevy_state",state);
   location.href=`https://hevy.com/oauth/authorize?client_id=${CONFIG.clientId}&redirect_uri=${encodeURIComponent(CONFIG.redirectUri)}&state=${state}`;
 };
